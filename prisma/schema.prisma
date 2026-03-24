@@ -1,0 +1,229 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProductCategory {
+  FERTILIZER
+  SEEDS
+  PESTICIDE
+  OTHER
+}
+
+enum TransactionStatus {
+  PAID
+  PARTIAL
+  UNPAID
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  OTHER
+}
+
+enum BatchStatus {
+  ACTIVE
+  EXPIRED
+  DAMAGED
+}
+
+enum InventoryLogType {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+}
+
+model User {
+  id         Int      @id @default(autoincrement())
+  name       String
+  email      String   @unique
+  password   String
+  created_at DateTime @default(now())
+
+  customers       Customer[]
+  products        Product[]
+  transactions    Transaction[]
+  payments        Payment[]
+  suppliers       Supplier[]
+  product_batches ProductBatch[]
+  purchases       Purchase[]
+  inventory_logs  InventoryLog[]
+
+  @@map("users")
+}
+
+model Supplier {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  name       String
+  phone      String
+  address    String?
+  created_at DateTime @default(now())
+
+  user      User       @relation(fields: [user_id], references: [id])
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+model Customer {
+  id         Int       @id @default(autoincrement())
+  user_id    Int
+  name       String
+  phone      String
+  address    String?
+  total_due  Decimal   @default(0) @db.Decimal(12, 2)
+  is_deleted Boolean   @default(false)
+  created_at DateTime  @default(now())
+
+  user         User          @relation(fields: [user_id], references: [id])
+  transactions Transaction[]
+  payments     Payment[]
+
+  @@unique([phone, user_id])
+  @@map("customers")
+}
+
+model Product {
+  id             Int             @id @default(autoincrement())
+  user_id        Int
+  name           String
+  category       ProductCategory @default(OTHER)
+  price          Decimal         @db.Decimal(10, 2)
+  stock_total    Int             @default(0)
+  min_threshold  Int             @default(10)
+  is_deleted     Boolean         @default(false)
+  created_at     DateTime        @default(now())
+
+  user              User              @relation(fields: [user_id], references: [id])
+  batches           ProductBatch[]
+  transaction_items TransactionItem[]
+  purchase_items    PurchaseItem[]
+  inventory_logs    InventoryLog[]
+
+  @@map("products")
+}
+
+model ProductBatch {
+  id                 Int         @id @default(autoincrement())
+  user_id            Int
+  product_id         Int
+  batch_number       String?
+  lot_number         String?
+  purchase_price     Decimal     @db.Decimal(10, 2)
+  selling_price      Decimal     @db.Decimal(10, 2)
+  quantity_remaining Int         @default(0)
+  original_quantity  Int         @default(0)
+  manufacture_date   DateTime?
+  expiry_date        DateTime?
+  status             BatchStatus @default(ACTIVE)
+  created_at         DateTime    @default(now())
+
+  user              User              @relation(fields: [user_id], references: [id])
+  product           Product           @relation(fields: [product_id], references: [id])
+  transaction_items TransactionItem[]
+  purchase_items    PurchaseItem[]
+  inventory_logs    InventoryLog[]
+
+  @@map("product_batches")
+}
+
+model Purchase {
+  id           Int      @id @default(autoincrement())
+  user_id      Int
+  supplier_id  Int
+  total_amount Decimal  @db.Decimal(12, 2)
+  created_at   DateTime @default(now())
+
+  user     User           @relation(fields: [user_id], references: [id])
+  supplier Supplier       @relation(fields: [supplier_id], references: [id])
+  items    PurchaseItem[]
+
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id             Int     @id @default(autoincrement())
+  purchase_id    Int
+  product_id     Int
+  batch_id       Int
+  quantity       Int
+  purchase_price Decimal @db.Decimal(10, 2)
+
+  purchase Purchase     @relation(fields: [purchase_id], references: [id])
+  product  Product      @relation(fields: [product_id], references: [id])
+  batch    ProductBatch @relation(fields: [batch_id], references: [id])
+
+  @@map("purchase_items")
+}
+
+model Transaction {
+  id           Int               @id @default(autoincrement())
+  user_id      Int
+  customer_id  Int
+  total_amount Decimal           @db.Decimal(12, 2)
+  paid_amount  Decimal           @default(0) @db.Decimal(12, 2)
+  status       TransactionStatus @default(UNPAID)
+  created_at   DateTime          @default(now())
+
+  user     User              @relation(fields: [user_id], references: [id])
+  customer Customer          @relation(fields: [customer_id], references: [id])
+  items    TransactionItem[]
+  payments Payment[]
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id             Int     @id @default(autoincrement())
+  transaction_id Int
+  product_id     Int
+  batch_id       Int
+  quantity       Int
+  selling_price  Decimal @db.Decimal(10, 2)
+  purchase_price Decimal @db.Decimal(10, 2)
+
+  transaction Transaction  @relation(fields: [transaction_id], references: [id])
+  product     Product      @relation(fields: [product_id], references: [id])
+  batch       ProductBatch @relation(fields: [batch_id], references: [id])
+
+  @@map("transaction_items")
+}
+
+model Payment {
+  id             Int         @id @default(autoincrement())
+  user_id        Int
+  customer_id    Int
+  transaction_id Int?
+  amount         Decimal     @db.Decimal(12, 2)
+  payment_mode   PaymentMode @default(CASH)
+  created_at     DateTime    @default(now())
+
+  user        User         @relation(fields: [user_id], references: [id])
+  customer    Customer     @relation(fields: [customer_id], references: [id])
+  transaction Transaction? @relation(fields: [transaction_id], references: [id])
+
+  @@map("payments")
+}
+
+model InventoryLog {
+  id              Int              @id @default(autoincrement())
+  user_id         Int
+  product_id      Int
+  batch_id        Int
+  type            InventoryLogType
+  quantity_change Int
+  reference_id    Int?
+  created_at      DateTime         @default(now())
+
+  user    User         @relation(fields: [user_id], references: [id])
+  product Product      @relation(fields: [product_id], references: [id])
+  batch   ProductBatch @relation(fields: [batch_id], references: [id])
+
+  @@map("inventory_logs")
+}
